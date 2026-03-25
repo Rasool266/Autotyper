@@ -1,0 +1,109 @@
+Function Get-OsInfo {
+    $os = Get-CimInstance Win32_OperatingSystem
+    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+    $sys = Get-CimInstance Win32_ComputerSystem
+
+    $uptime = (Get-Date) - $os.LastBootUpTime
+    $ramGB = [math]::Round($sys.TotalPhysicalMemory / 1GB, 2)
+
+    [PSCustomObject]@{
+        'OS Version' = $os.Caption
+        'Uptime'     = "$($uptime.Days) Days, $($uptime.Hours) Hours, $($uptime.Minutes) Minutes"
+        'CPU'        = $cpu.Name
+        'Total RAM'  = "$ramGB GB"
+    }
+}
+
+Function Get-DiskInfo {
+    $disks = Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3"
+
+    foreach ($disk in $disks) {
+        $sizeGB = [math]::Round($disk.Size / 1GB, 2)
+        $freeGB = [math]::Round($disk.FreeSpace / 1GB, 2)
+
+        $percentFree = 0
+        if ($disk.Size -gt 0) {
+            $percentFree = [math]::Round(($disk.FreeSpace / $disk.Size) * 100, 2)
+        }
+
+        [PSCustomObject]@{
+            'Drive'        = $disk.DeviceID
+            'Total Size'   = "$sizeGB GB"
+            'Free Space'   = "$freeGB GB"
+            'Percent Free' = "$percentFree %"
+        }
+    }
+}
+
+Function Get-TopProcesses {
+    $cpuProcs = Get-Process |
+        Sort-Object CPU -Descending |
+        Select-Object -First 10 |
+        Select-Object Name, Id, @{Name='CPU (s)';Expression={[math]::Round($_.CPU, 2)}}
+
+    $memProcs = Get-Process |
+        Sort-Object WorkingSet -Descending |
+        Select-Object -First 10 |
+        Select-Object Name, Id, @{Name='Memory (MB)';Expression={[math]::Round($_.WorkingSet / 1MB, 2)}}
+
+    [PSCustomObject]@{
+        'ByCPU' = $cpuProcs
+        'ByMem' = $memProcs
+    }
+}
+
+Function Get-NetworkInfo {
+    Get-CimInstance Win32_NetworkAdapterConfiguration -Filter "IPEnabled = 'True'" |
+    ForEach-Object {
+        [PSCustomObject]@{
+            'Adapter'     = $_.Description
+            'MAC Address' = $_.MACAddress
+            'IP Address'  = ($_.IPAddress -join ', ')
+        }
+    }
+}
+
+$computerName = $env:COMPUTERNAME
+$timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
+
+$folder = "C:\Users\krish\OneDrive\Desktop\powershell"
+
+if (!(Test-Path $folder)) {
+    New-Item -ItemType Directory -Path $folder | Out-Null
+}
+
+$filepath = "$folder\Audit-$computerName-$timestamp.html"
+
+$htmlOs   = Get-OsInfo | ConvertTo-Html -Fragment
+$htmlDisk = Get-DiskInfo | ConvertTo-Html -Fragment
+$htmlNet  = Get-NetworkInfo | ConvertTo-Html -Fragment
+
+$procs        = Get-TopProcesses
+$htmlCpuProcs = $procs.ByCPU | ConvertTo-Html -Fragment
+$htmlMemProcs = $procs.ByMem | ConvertTo-Html -Fragment
+
+$htmlBody = @"
+<h1>System Audit Report: $computerName</h1>
+<p><strong>Generated on:</strong> $(Get-Date)</p>
+
+<h2>System Information</h2>
+$htmlOs
+
+<h2>Disk Usage</h2>
+$htmlDisk
+
+<h2>Network Adapters</h2>
+$htmlNet
+
+<h2>Top 10 Processes (By CPU)</h2>
+$htmlCpuProcs
+
+<h2>Top 10 Processes (By Memory)</h2>
+$htmlMemProcs
+"@
+
+ConvertTo-Html -Body $htmlBody |
+Out-File -FilePath $filepath -Encoding UTF8
+
+Write-Host "Audit complete! Report saved successfully to:"
+Write-Host $filepath

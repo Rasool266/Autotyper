@@ -1,0 +1,15 @@
+function solve(N, workload) {
+    let maxStreak = 0;
+    let streak = 0;
+
+    for (let i = 0; i < N; i++) {
+        if (workload[i] > 6) {
+            streak++;
+            if (streak > maxStreak) maxStreak = streak;
+        } else {
+            streak = 0;
+        }
+    }
+
+    return maxStreak;
+}

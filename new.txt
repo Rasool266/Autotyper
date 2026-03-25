@@ -1,0 +1,21 @@
+import sys
+
+data = sys.stdin.read().strip().split()
+n = int(data[0])
+idx = 1
+
+for _ in range(n):
+    row = []
+    for _ in range(n):
+        x = int(data[idx])
+        idx += 1
+
+        lower = (x // 5) * 5
+        upper = lower + 5
+
+        if x - lower < upper - x:
+            row.append(str(lower))
+        else:
+            row.append(str(upper))
+
+    print(" ".join(row) + " ")
